@@ -767,6 +767,8 @@ result = lara.translate(
   target: "fr-FR",                          # Target language (required)
   source: "en-US",                          # Source language (optional, auto-detect if nil)
   source_hint: "en",                        # Hint for source language detection
+  strict_languages: nil,                    # If true, require exact source and target variants;
+                                            # otherwise, base language support is sufficient.
   adapt_to: ["memory-id"],                  # Memory IDs to adapt to
   glossaries: ["glossary-id"],              # Glossary IDs to use
   instructions: ["instruction"],            # Translation instructions

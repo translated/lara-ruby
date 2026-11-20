@@ -42,6 +42,8 @@ module Lara
     # @param text [String, Array<String>, Array<Lara::Models::TextBlock>]
     # @param source [String,nil]
     # @param source_hint [String,nil]
+    # @param strict_languages [Boolean,nil] If true, require exact source and target variants
+    #   (e.g. en-AU); otherwise, base language support (e.g. en) is sufficient.
     # @param target [String]
     # @param adapt_to [Array<String>,nil]
     # @param glossaries [Array<String>,nil]
@@ -71,7 +73,7 @@ module Lara
                   style: nil, reasoning: false, reasoning_effort: nil, image_context: nil, headers: nil, metadata: nil,
                   profanities_detect: nil, profanities_handling: nil,
                   styleguide_id: nil, styleguide_reasoning: nil,
-                  styleguide_explanation_language: nil, &callback)
+                  styleguide_explanation_language: nil, strict_languages: nil, &callback)
       q = normalize_text_input(text)
 
       use_cache_value = case use_cache
@@ -85,6 +87,7 @@ module Lara
         source: source,
         target: target,
         source_hint: source_hint,
+        strict_languages: strict_languages,
         content_type: content_type,
         multiline: multiline,
         adapt_to: adapt_to,

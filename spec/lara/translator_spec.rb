@@ -54,6 +54,22 @@ RSpec.describe Lara::Translator do
   end
 
   describe "#translate" do
+    [{}, { strict_languages: nil }, { strict_languages: true }, { strict_languages: false }].each do |options|
+      it "serializes strict_languages for #{options.inspect}" do
+        stub_translate("translation" => "Ciao", "source_language" => "en",
+                       "content_type" => "text/plain")
+        translator.translate("Hello", target: "it", **options)
+        expect(WebMock).to(have_requested(:post, "#{base_url}/v2/translate").with do |request|
+          body = JSON.parse(request.body)
+          if options[:strict_languages].nil?
+            !body.key?("strict_languages")
+          else
+            body.fetch("strict_languages") == options[:strict_languages]
+          end
+        end)
+      end
+    end
+
     [{}, { multiline: nil }].each do |options|
       it "omits multiline for #{options.inspect}" do
         stub_translate("translation" => "Ciao", "source_language" => "en",
