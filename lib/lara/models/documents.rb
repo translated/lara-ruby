@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "base"
+require_relative "text"
 
 module Lara
   module Models
@@ -37,6 +38,18 @@ module Lara
           accept_revisions: @accept_revisions
         }.compact
       end
+    end
+
+    class DocumentStyleguideSegment < TextResult
+      def self.convert_styleguide_results(value)
+        return unless value
+
+        blocks = value.fetch("original_translation").map do |block|
+          TextBlock.new(text: block.fetch("text"), translatable: block.fetch("translatable", true))
+        end
+        super(value.merge("original_translation" => blocks))
+      end
+      private_class_method :convert_styleguide_results
     end
 
     class Document < Base

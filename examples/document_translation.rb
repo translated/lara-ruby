@@ -8,6 +8,7 @@ require "lara"
 # - Basic document translation
 # - Advanced options with memories and glossaries
 # - Step-by-step document translation with status monitoring
+# - Document translation with a styleguide and its change report
 
 def main
   # All examples can use environment variables for credentials:
@@ -114,6 +115,39 @@ def main
     puts "✅ Step-by-step translation completed"
   rescue StandardError => e
     puts "Error in step-by-step process: #{e}"
+  end
+
+  # Example 4: Document translation with a styleguide and its report
+  styleguide_id = ENV["LARA_STYLEGUIDE_ID"]
+  if styleguide_id.to_s.empty?
+    puts "Set LARA_STYLEGUIDE_ID to run the styleguide example."
+    return
+  end
+
+  puts "=== Document Translation with a Styleguide ==="
+  begin
+    document = lara.documents.upload(
+      file_path: sample_file_path, filename: File.basename(sample_file_path),
+      source: source_lang, target: target_lang,
+      styleguide_id: styleguide_id, styleguide_explanation_language: "en"
+    )
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 900
+    until document.status == "translated"
+      if %w[error paused].include?(document.status) || Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+        puts "Document stopped at #{document.status}"
+        return
+      end
+      sleep 2
+      document = lara.documents.status(document.id)
+    end
+
+    lara.documents.get_styleguide_report(document.id).each do |index, segment|
+      segment.styleguide_results&.changes&.each do |change|
+        puts "Segment #{index}: #{change.original_translation} -> #{change.refined_translation} (#{change.explanation})"
+      end
+    end
+  rescue StandardError => e
+    puts "Error in styleguide translation: #{e}"
   end
 end
 

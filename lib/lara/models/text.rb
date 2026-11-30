@@ -15,11 +15,12 @@ module Lara
     end
 
     class NGMemoryMatch < Base
-      attr_reader :memory, :tuid, :language, :sentence, :translation
+      attr_reader :memory, :tuid, :language, :sentence, :translation, :score
 
-      def initialize(memory:, language:, sentence:, translation:, tuid: nil)
+      def initialize(memory:, language:, sentence:, translation:, tuid: nil, score: nil)
         super()
         @memory = memory
+        @score = score
         @tuid = tuid
         @language = language
         @sentence = sentence
@@ -221,6 +222,12 @@ module Lara
     class TextWarnings < Base
       attr_reader :reasoning, :references, :prosa
 
+      def self.from_hash(hash)
+        return nil if hash.nil?
+
+        new(**hash.transform_keys(&:to_sym).slice(:reasoning, :references, :prosa))
+      end
+
       def initialize(reasoning: nil, references: nil, prosa: nil)
         super()
         @reasoning = ReasoningFeedback.new(**reasoning.transform_keys(&:to_sym)) if reasoning
@@ -239,10 +246,10 @@ module Lara
         return nil unless hash.is_a?(Hash)
 
         translation = hash["translation"]
-        if translation.is_a?(Array) && translation.is_a?(Array) && !translation.all?(String)
+        if translation.is_a?(Array) && !translation.all?(String)
           translation = translation.map do |e|
             TextBlock.new(text: e["text"],
-                          translatable: e["translatable"])
+                          translatable: e.fetch("translatable", true))
           end
         end
 
@@ -261,7 +268,7 @@ module Lara
           glossaries_matches: glossaries_matches,
           profanities: profanities,
           styleguide_results: styleguide_results,
-          warnings: hash["warnings"] && TextWarnings.new(**hash["warnings"].transform_keys(&:to_sym))
+          warnings: TextWarnings.from_hash(hash["warnings"])
         )
       end
 
@@ -356,6 +363,7 @@ module Lara
           when "NGMemoryMatch"
             NGMemoryMatch.new(
               memory: h["memory"],
+              score: h["score"],
               tuid: h["tuid"],
               language: h["language"],
               sentence: h["sentence"],

@@ -97,6 +97,7 @@ ruby text_translation.rb
   - Basic document translation
   - Advanced options with memories and glossaries
   - Step-by-step translation with status monitoring
+  - Document translation with a styleguide and its change report
 
 ```bash
 cd examples
@@ -365,6 +366,28 @@ status = lara.documents.status(document.id)
 #### Download translated document
 ```ruby
 translated_content = lara.documents.download(document.id)
+```
+
+#### Document styleguides
+
+Pass a styleguide ID when uploading or translating a document. The optional explanation language controls the language used to describe edits. To try this with the document translation example, set `LARA_STYLEGUIDE_ID` to your styleguide ID.
+
+```ruby
+document = lara.documents.upload(
+  file_path: "hello.txt", filename: "hello.txt", source: "en", target: "it",
+  styleguide_id: styleguide_id, styleguide_explanation_language: "en"
+)
+```
+
+Once the document is translated, use the report method with just the document ID to retrieve changes by segment index. Enable verbose mode to include available memory and glossary matches for each translation block.
+
+```ruby
+report = lara.documents.get_styleguide_report(document.id, verbose: true)
+report.each_value do |segment|
+  segment.styleguide_results&.changes&.each do |change|
+    puts "#{change.original_translation} -> #{change.refined_translation} (#{change.explanation})"
+  end
+end
 ```
 
 ### 🖼️ Image Translation

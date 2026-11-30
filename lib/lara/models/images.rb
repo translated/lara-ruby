@@ -156,6 +156,7 @@ module Lara
           when "NGMemoryMatch"
             NGMemoryMatch.new(
               memory: hash["memory"],
+              score: hash["score"],
               tuid: hash["tuid"],
               language: hash["language"],
               sentence: hash["sentence"],

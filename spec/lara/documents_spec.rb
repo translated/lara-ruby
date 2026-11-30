@@ -85,6 +85,46 @@ RSpec.describe Lara::Documents do
     end
   end
 
+  describe "#get_styleguide_report" do
+    let(:path) { "#{base_url}/v2/documents/#{document_id}/styleguide-report" }
+
+    it "returns an empty report by default" do
+      stub_request(:get, path).to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: "{}")
+      expect(documents.get_styleguide_report(document_id)).to eq({})
+    end
+
+    it "decodes blocks, changes, grouped matches and warnings in a verbose report" do
+      block = { text: "Salve" }
+      segment = {
+        content_type: "text/plain", source_language: "en", translation: [block],
+        styleguide_results: {
+          original_translation: [{ text: "Ciao" }],
+          changes: [{ original_translation: "Ciao", refined_translation: "Salve", explanation: "Formal greeting" }]
+        },
+        adapted_to_matches: [[{ memory: "mem_1", language: %w[en it], sentence: "Hello", translation: "Ciao", score: 0.9 }]],
+        glossaries_matches: [[]]
+      }
+      warning = {
+        prosa: { applied: false, error: { status_code: 503, message: "Unavailable" } },
+        layout: { message: "Formatting adjusted" }
+      }
+      skipped = { content_type: "text/plain", source_language: "en", translation: [block], warnings: warning }
+
+      stub_request(:get, path).with(query: { "verbose" => "true" })
+                              .to_return(status: 200, headers: { "Content-Type" => "application/json" },
+                                         body: { "2" => segment, "7" => skipped }.to_json)
+      report = documents.get_styleguide_report(document_id, verbose: true)
+      expect(report.keys).to contain_exactly(2, 7)
+      expect(report[2].translation.first.text).to eq("Salve")
+      expect(report[2].styleguide_results.original_translation.first.text).to eq("Ciao")
+      expect(report[2].styleguide_results.changes.first.explanation).to eq("Formal greeting")
+      expect(report[2].adapted_to_matches.first.first.score).to eq(0.9)
+      expect(report[2].glossaries_matches).to eq([[]])
+      expect(report[7].styleguide_results).to be_nil
+      expect(report[7].warnings.prosa.error.status_code).to eq(503)
+    end
+  end
+
   describe "#download" do
     it "fetches download-url and returns S3 download body" do
       download_url = "https://s3-fake.example.com/download/#{document_id}"
@@ -128,7 +168,11 @@ RSpec.describe Lara::Documents do
       documents.instance_variable_set(:@polling_interval, 0)
       Tempfile.create(["doc", ".docx"]) do |f|
         f.rewind
-        result = documents.translate(file_path: f.path, filename: "test.docx", target: "it")
+        result = documents.translate(file_path: f.path, filename: "test.docx", target: "it",
+                                     styleguide_id: "stg_1", styleguide_explanation_language: "en")
+        expect(WebMock).to have_requested(:post, "#{base_url}/v2/documents").with(
+          body: hash_including("styleguide_id" => "stg_1", "styleguide_explanation_language" => "en")
+        )
         expect(result).to eq("translated file bytes")
       end
     end
