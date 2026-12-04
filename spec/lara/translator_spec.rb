@@ -53,6 +53,123 @@ RSpec.describe Lara::Translator do
     end
   end
 
+  describe "#evaluate" do
+    let(:url) { "#{base_url}/v2/evaluate" }
+    let(:models) { { "my_model" => { translation: "Ciao" }, "myModel" => { translation: "Salve" } } }
+    let(:source) { { source: "Hello", source_language: "en", target_language: "it", models: models } }
+    let(:failed) { { id: "1", source: "Hello", source_language: "en", target_language: "it", status: "fail" } }
+
+    let(:all_failed_summary) do
+      { total_sources: 1, completed_sources: 0,
+        models: models.transform_values { { pass_rate: nil, fail_rate: nil, unknown_rate: nil } } }
+    end
+
+    it "sends a single object and preserves model names and verdicts" do
+      result = failed.merge(status: "completed", explanation: "Both fit.",
+                            models: models.transform_values { |value| value.merge(verdict: "PASS") })
+      stub_request(:post, url).with(body: source.to_json).to_return(
+        body: { results: [result] }.to_json, headers: { "Content-Type" => "application/json" }
+      )
+      response = translator.evaluate(source.merge(context_description: nil))
+      expect(response.summary).to be_nil
+      expect(response.results.first.models.keys).to contain_exactly("my_model", "myModel")
+      expect(response.results.first.models["myModel"]["verdict"]).to eq("PASS")
+    end
+
+    it "resubmits completed models with only their translations in single and batch requests" do
+      completed = failed.merge(status: "completed", explanation: "Both fit.",
+                               models: models.transform_values { |candidate| candidate.merge(verdict: "PASS") })
+      stub_request(:post, url).with(body: source.to_json).to_return(body: { results: [completed] }.to_json)
+      stub_request(:post, url).with(body: [source].to_json).to_return(
+        body: { results: [failed], summary: all_failed_summary }.to_json
+      )
+
+      returned_models = translator.evaluate(source).results.first.models
+      translator.evaluate(source.transform_keys(&:to_s).merge("models" => returned_models))
+      symbol_keyed_candidates = returned_models.transform_values { |candidate| candidate.transform_keys(&:to_sym) }
+      translator.evaluate([source.merge(models: symbol_keyed_candidates)])
+
+      expect(WebMock).to have_requested(:post, url).with(body: source.to_json).twice
+      expect(WebMock).to have_requested(:post, url).with(body: [source].to_json).once
+      expect(returned_models.fetch("my_model").fetch("verdict")).to eq("PASS")
+    end
+
+    %w[low medium high].each do |effort|
+      it "sends #{effort} effort in the query for a single source given as keyword fields" do
+        stub_request(:post, url).with(query: { reasoning_effort: effort }, body: source.to_json).to_return(
+          body: { results: [failed] }.to_json, headers: { "Content-Type" => "application/json" }
+        )
+        expect(translator.evaluate(**source, reasoning_effort: effort).results.size).to eq(1)
+      end
+    end
+
+    it "sends medium effort once and reads a partially completed batch" do
+      batch = [source, source]
+      completed = failed.merge(id: "2", status: "completed", explanation: "The judges disagreed on Salve.",
+                               models: { "my_model" => models.fetch("my_model").merge(verdict: "PASS"),
+                                         "myModel" => models.fetch("myModel").merge(verdict: "UNKNOWN") })
+      rates = {
+        "my_model" => { "pass_rate" => 1, "fail_rate" => 0, "unknown_rate" => 0 },
+        "myModel" => { "pass_rate" => 0, "fail_rate" => 0, "unknown_rate" => 1 }
+      }
+      summary = { total_sources: 2, completed_sources: 1, models: rates }
+      stub_request(:post, url).with(query: { reasoning_effort: "medium" }, body: batch.to_json).to_return(
+        body: { results: [failed, completed], summary: summary }.to_json,
+        headers: { "Content-Type" => "application/json" }
+      )
+      response = translator.evaluate(batch, reasoning_effort: "medium")
+      expect(response.results.map(&:id)).to eq(%w[1 2])
+      expect(response.results.last.models.fetch("myModel").fetch("verdict")).to eq("UNKNOWN")
+      expect(response.summary.total_sources).to eq(2)
+      expect(response.summary.completed_sources).to eq(1)
+      expect(response.summary.models).to eq(rates)
+    end
+
+    it "sends a one-element array and reads null rates for every model when all sources fail" do
+      batch = [source.merge(adapt_to: [], context_description: ["Greeting"])]
+      stub_request(:post, url).with(body: batch.to_json).to_return(
+        body: { results: [failed], summary: all_failed_summary }.to_json,
+        headers: { "Content-Type" => "application/json" }
+      )
+      response = translator.evaluate(batch)
+      expect(response.results.map(&:id)).to eq(["1"])
+      expect(response.results.first.models).to be_nil
+      expect(response.summary.total_sources).to eq(1)
+      expect(response.summary.completed_sources).to eq(0)
+      expect(response.summary.models.keys).to contain_exactly("my_model", "myModel")
+      expect(response.summary.models.values).to all(eq("pass_rate" => nil, "fail_rate" => nil,
+                                                       "unknown_rate" => nil))
+    end
+
+    [{}, { connection_timeout: 3 }, { read_timeout: 15 },
+     { connection_timeout: 7, read_timeout: 3600 }].each do |options|
+      it "applies independent timeouts for evaluations and ordinary requests with #{options}" do
+        defaults = Net::HTTP.new("localhost")
+        open_timeout = options.fetch(:connection_timeout, defaults.open_timeout)
+        transport = nil
+        allow(Net::HTTP).to receive(:new).and_wrap_original do |new_http, *args|
+          transport = new_http.call(*args)
+        end
+        sdk = described_class.new(credentials: test_credentials, base_url: base_url, **options)
+        stub_request(:post, url).with(body: source.to_json).to_return(body: { results: [failed] }.to_json)
+        stub_request(:post, url).with(body: [source].to_json).to_return(
+          body: { results: [failed], summary: all_failed_summary }.to_json
+        )
+        stub_languages(%w[en it])
+
+        [[source, 2700], [[source], nil]].each do |input, default_timeout|
+          sdk.evaluate(input)
+          expect(transport.open_timeout).to eq(open_timeout)
+          expect(transport.read_timeout).to eq(options.fetch(:read_timeout, default_timeout))
+        end
+
+        sdk.get_languages
+        expect(transport.open_timeout).to eq(open_timeout)
+        expect(transport.read_timeout).to eq(options.fetch(:read_timeout, defaults.read_timeout))
+      end
+    end
+  end
+
   describe "#translate" do
     [{}, { strict_languages: nil }, { strict_languages: true }, { strict_languages: false }].each do |options|
       it "serializes strict_languages for #{options.inspect}" do

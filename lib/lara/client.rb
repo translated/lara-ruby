@@ -14,6 +14,7 @@ module Lara
 
   class Client
     DEFAULT_BASE_URL = "https://api.laratranslate.com"
+    DEFAULT_EVALUATE_READ_TIMEOUT = 45 * 60
 
     def initialize(auth_method, base_url: DEFAULT_BASE_URL, connection_timeout: nil,
                    read_timeout: nil, session_id: nil)
@@ -73,6 +74,7 @@ module Lara
     end
 
     # Sends a POST request to the Lara API.
+    # @param params [Hash,nil] URL query parameters.
     # @param path [String] The path to send the request to.
     # @param body [Hash,nil] The parameters to send with the request.
     # @param files [Hash,nil] The files to send with the request. If present, request will be sent as multipart/form-data.
@@ -80,8 +82,8 @@ module Lara
     # @param raw_response [Boolean] If true, returns the raw response body (useful for binary data like images).
     # @yield [Hash] Each partial JSON result from the stream (if streaming)
     # @return [Hash, Array, String, nil] The JSON 'content' from the API, CSV body, or raw bytes.
-    def post(path, body: nil, files: nil, headers: nil, raw_response: false, &callback)
-      request(:post, path, body: body, files: files, headers: headers, raw_response: raw_response,
+    def post(path, body: nil, files: nil, headers: nil, raw_response: false, params: nil, &callback)
+      request(:post, path, body: body, files: files, headers: headers, params: params, raw_response: raw_response,
               &callback)
     end
 
@@ -191,11 +193,7 @@ module Lara
 
       headers["X-Lara-Auth-Session-Id"] = @session_id if @session_id && !@session_id.empty?
 
-      conn = Faraday.new(url: @base_url) do |c|
-        c.adapter Faraday.default_adapter
-      end
-
-      response = conn.post(path) do |req|
+      response = @connection.post(path) do |req|
         req.headers = headers
         req.body = body_json
       end
@@ -211,11 +209,7 @@ module Lara
     def do_refresh
       raise LaraError, "No refresh token available" unless @auth_token&.refresh_token
 
-      conn = Faraday.new(url: @base_url) do |c|
-        c.adapter Faraday.default_adapter
-      end
-
-      response = conn.post("/v2/auth/refresh") do |req|
+      response = @connection.post("/v2/auth/refresh") do |req|
         req.headers = {
           "Date" => Time.now.utc.strftime("%a, %d %b %Y %H:%M:%S GMT"),
           "X-Lara-SDK-Name" => "lara-ruby",
@@ -246,10 +240,16 @@ module Lara
                      files.each { |key, value| req.body[key] = value }
                    end
                  else
-                   @connection.send(method, path) do |req|
+                   evaluate = method == :post && path == "/v2/evaluate"
+                   connection = @connection
+                   connection = batch_evaluate_connection if evaluate && body.is_a?(Array) && @read_timeout.nil?
+                   connection.send(method, path) do |req|
+                     if evaluate && body.is_a?(Hash)
+                       req.options.read_timeout ||= DEFAULT_EVALUATE_READ_TIMEOUT
+                     end
                      req.headers.merge!(request_headers)
                      req.params = params if params
-                     req.body = body.to_json if body.is_a?(Hash) && !body.empty?
+                     req.body = body.to_json if json_body?(body)
                    end
                  end
 
@@ -262,7 +262,7 @@ module Lara
       content_type = response.headers["content-type"] || response.headers["Content-Type"]
       return response.body if content_type&.include?("text/csv") || content_type&.include?("application/xml")
 
-      if callback || (body && body[:reasoning])
+      if callback || (body.is_a?(Hash) && body[:reasoning])
         parse_stream_response(response.body, &callback)
       else
         parse_json(response.body)
@@ -324,20 +324,31 @@ module Lara
 
       headers.merge!(extra_headers) if extra_headers
 
-      if !files&.any? && body.is_a?(Hash) && !body.empty?
+      if !files&.any? && json_body?(body)
         headers["Content-Type"] = "application/json"
       end
 
       headers
     end
 
-    def build_connection
+    def json_body?(body)
+      body.is_a?(Array) || (body.is_a?(Hash) && !body.empty?)
+    end
+
+    def batch_evaluate_connection
+      # Faraday skips nil request timeouts, so clear Net::HTTP's default on the transport itself.
+      @batch_evaluate_connection ||= build_connection do |http|
+        http.read_timeout = nil if http.respond_to?(:read_timeout=)
+      end
+    end
+
+    def build_connection(&configure_adapter)
       Faraday.new(url: @base_url) do |conn|
         conn.request :multipart
         conn.request :url_encoded
-        conn.adapter Faraday.default_adapter
-        conn.options.timeout = @connection_timeout if @connection_timeout
-        conn.options.open_timeout = @read_timeout if @read_timeout
+        conn.adapter Faraday.default_adapter, &configure_adapter
+        conn.options.open_timeout = @connection_timeout if @connection_timeout
+        conn.options.read_timeout = @read_timeout if @read_timeout
       end
     end
 

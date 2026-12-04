@@ -9,8 +9,9 @@ module Lara
     # @param access_key_id [String,nil]
     # @param access_key_secret [String,nil]
     # @param base_url [String,nil]
-    # @param connection_timeout [Integer,nil]
-    # @param read_timeout [Integer,nil]
+    # @param connection_timeout [Integer,nil] Seconds to wait for the HTTP connection to open.
+    # @param read_timeout [Integer,nil] Seconds to wait for response data. Single-source evaluations
+    #   default to 45 minutes. Batch evaluations have no read timeout by default.
     # @param session_id [String,nil]
     def initialize(credentials: nil, auth_token: nil, access_key_id: nil, access_key_secret: nil,
                    base_url: nil, connection_timeout: nil, read_timeout: nil, session_id: nil)
@@ -122,6 +123,21 @@ module Lara
       Lara::Models::TextResult.from_hash(result) if result
     end
 
+    # Evaluates one source or a batch. Each source has source, source_language, target_language,
+    # and models (one to four names mapped to hashes with a translation). Optional fields are
+    # adapt_to, glossaries, styleguide_id and context_description. An empty adapt_to disables memory matches.
+    # @param source [Hash, Array<Hash>]
+    # @param reasoning_effort [String,nil] "low", "medium", or "high" for the entire request. The API defaults to "high".
+    # @return [Lara::Models::EvaluateResponse] A batch also includes a benchmark summary.
+    def evaluate(source = nil, reasoning_effort: nil, **source_fields)
+      raise ArgumentError, "supply a source or keyword fields" if source && !source_fields.empty?
+
+      source ||= source_fields
+      body = source.is_a?(Array) ? source.map { |item| evaluate_source_params(item) } : evaluate_source_params(source)
+      query = { reasoning_effort: reasoning_effort }.compact
+      Models::EvaluateResponse.new(@client.post("/v2/evaluate", body: body, params: query))
+    end
+
     # Detects the language of the given text.
     # @param text [String, Array<String>] Text to detect language for
     # @param hint [String, nil] Language hint
@@ -191,6 +207,15 @@ module Lara
     end
 
     private
+
+    def evaluate_source_params(source)
+      params = source.compact
+      key = params.key?(:models) ? :models : "models"
+      if params[key].is_a?(Hash)
+        params[key] = params[key].transform_values { |candidate| candidate.slice("translation", :translation) }
+      end
+      params
+    end
 
     def normalize_text_input(text)
       case text
