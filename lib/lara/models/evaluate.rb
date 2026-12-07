@@ -15,7 +15,7 @@ module Lara
     end
 
     class EvaluateResult < Base
-      attr_reader :id, :source, :source_language, :target_language, :status, :models, :explanation
+      attr_reader :id, :source, :source_language, :target_language, :status, :translations, :explanation
 
       def initialize(result)
         super()
@@ -24,20 +24,20 @@ module Lara
         @source_language = result.fetch("source_language")
         @target_language = result.fetch("target_language")
         @status = result.fetch("status")
-        @models = result["models"]
+        @translations = result["translations"]
         @explanation = result["explanation"]
       end
     end
 
     # Per-model verdict rates range from 0 to 1 and are nil when no sources complete.
     class EvaluateSummary < Base
-      attr_reader :total_sources, :completed_sources, :models
+      attr_reader :total_sources, :completed_sources, :translations
 
       def initialize(summary)
         super()
         @total_sources = summary.fetch("total_sources")
         @completed_sources = summary.fetch("completed_sources")
-        @models = summary.fetch("models").transform_values do |rates|
+        @translations = summary.fetch("translations").transform_values do |rates|
           rates.slice("pass_rate", "fail_rate", "unknown_rate")
         end
       end

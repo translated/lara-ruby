@@ -124,8 +124,9 @@ module Lara
     end
 
     # Evaluates one source or a batch. Each source has source, source_language, target_language,
-    # and models (one to four names mapped to hashes with a translation). Optional fields are
-    # adapt_to, glossaries, styleguide_id and context_description. An empty adapt_to disables memory matches.
+    # and translations (one to four named candidates). The models key is a legacy request alias.
+    # Optional fields are adapt_to, glossaries, styleguide_id and context_description.
+    # An empty adapt_to disables memory matches.
     # @param source [Hash, Array<Hash>]
     # @param reasoning_effort [String,nil] "low", "medium", or "high" for the entire request. The API defaults to "high".
     # @return [Lara::Models::EvaluateResponse] A batch also includes a benchmark summary.
@@ -209,10 +210,15 @@ module Lara
     private
 
     def evaluate_source_params(source)
-      params = source.compact
-      key = params.key?(:models) ? :models : "models"
-      if params[key].is_a?(Hash)
-        params[key] = params[key].transform_values { |candidate| candidate.slice("translation", :translation) }
+      keys = source.keys & [:translations, "translations", :models, "models"]
+      raise ArgumentError, "provide exactly one of translations or models per source" unless keys.one?
+
+      candidates = source.fetch(keys.first)
+      raise ArgumentError, "translations must be a hash" unless candidates.is_a?(Hash)
+
+      params = source.transform_keys { |key| key == keys.first ? :translations : key }.compact
+      params[:translations] = candidates.transform_values do |candidate|
+        candidate.slice("translation", :translation)
       end
       params
     end
