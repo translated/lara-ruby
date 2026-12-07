@@ -61,8 +61,9 @@ RSpec.describe Lara::Translator do
     let(:failed) { { id: "1", source: "Hello", source_language: "en", target_language: "it", status: "fail" } }
 
     let(:all_failed_summary) do
-      { total_sources: 1, completed_sources: 0,
-        translations: translations.transform_values { { pass_rate: nil, fail_rate: nil, unknown_rate: nil } } }
+      rates = { pass_rate: nil, fail_rate: nil, unknown_rate: nil, margin_of_error: nil, confidence_interval: nil }
+      { winner: nil, winner_confidence: nil, total_sources: 1, completed_sources: 0,
+        translations: translations.transform_values { rates } }
     end
 
     it "sends a single object and preserves model names and verdicts" do
@@ -110,10 +111,12 @@ RSpec.describe Lara::Translator do
                                translations: { "my_model" => translations.fetch("my_model").merge(verdict: "PASS"),
                                                "myModel" => translations.fetch("myModel").merge(verdict: "UNKNOWN") })
       rates = {
-        "my_model" => { "pass_rate" => 1, "fail_rate" => 0, "unknown_rate" => 0 },
-        "myModel" => { "pass_rate" => 0, "fail_rate" => 0, "unknown_rate" => 1 }
+        "my_model" => { "pass_rate" => 1, "fail_rate" => 0, "unknown_rate" => 0,
+                        "margin_of_error" => 0, "confidence_interval" => { "lower" => 1, "upper" => 1 } },
+        "myModel" => { "pass_rate" => 0, "fail_rate" => 0, "unknown_rate" => 1,
+                       "margin_of_error" => 0, "confidence_interval" => { "lower" => 0, "upper" => 0 } }
       }
-      summary = { total_sources: 2, completed_sources: 1, translations: rates }
+      summary = { winner: "my_model", winner_confidence: nil, total_sources: 2, completed_sources: 1, translations: rates }
       stub_request(:post, url).with(query: { reasoning_effort: "medium" }, body: batch.to_json).to_return(
         body: { results: [failed, completed], summary: summary }.to_json,
         headers: { "Content-Type" => "application/json" }
@@ -123,6 +126,8 @@ RSpec.describe Lara::Translator do
       expect(response.results.last.translations.fetch("myModel").fetch("verdict")).to eq("UNKNOWN")
       expect(response.summary.total_sources).to eq(2)
       expect(response.summary.completed_sources).to eq(1)
+      expect(response.summary.winner).to eq("my_model")
+      expect(response.summary.winner_confidence).to be_nil
       expect(response.summary.translations).to eq(rates)
     end
 
@@ -136,10 +141,12 @@ RSpec.describe Lara::Translator do
       expect(response.results.map(&:id)).to eq(["1"])
       expect(response.results.first.translations).to be_nil
       expect(response.summary.total_sources).to eq(1)
+      expect(response.summary.winner).to be_nil
+      expect(response.summary.winner_confidence).to be_nil
       expect(response.summary.completed_sources).to eq(0)
       expect(response.summary.translations.keys).to contain_exactly("my_model", "myModel")
       expect(response.summary.translations.values).to all(eq("pass_rate" => nil, "fail_rate" => nil,
-                                                       "unknown_rate" => nil))
+                                                       "unknown_rate" => nil, "margin_of_error" => nil, "confidence_interval" => nil))
     end
 
     [{}, { connection_timeout: 3 }, { read_timeout: 15 },

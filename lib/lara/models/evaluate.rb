@@ -31,14 +31,16 @@ module Lara
 
     # Per-model verdict rates range from 0 to 1 and are nil when no sources complete.
     class EvaluateSummary < Base
-      attr_reader :total_sources, :completed_sources, :translations
+      attr_reader :winner, :winner_confidence, :total_sources, :completed_sources, :translations
 
       def initialize(summary)
         super()
+        @winner = summary["winner"]
+        @winner_confidence = summary["winner_confidence"]
         @total_sources = summary.fetch("total_sources")
         @completed_sources = summary.fetch("completed_sources")
         @translations = summary.fetch("translations").transform_values do |rates|
-          rates.slice("pass_rate", "fail_rate", "unknown_rate")
+          rates.slice("pass_rate", "fail_rate", "unknown_rate", "margin_of_error", "confidence_interval")
         end
       end
     end
