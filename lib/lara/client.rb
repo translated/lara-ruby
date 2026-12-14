@@ -15,6 +15,8 @@ module Lara
   class Client
     DEFAULT_BASE_URL = "https://api.laratranslate.com"
     DEFAULT_EVALUATE_READ_TIMEOUT = 45 * 60
+    # Image translation with reasoning is not streamed, so it can take as long as text reasoning.
+    DEFAULT_REASONING_READ_TIMEOUT = 32 * 60
 
     def initialize(auth_method, base_url: DEFAULT_BASE_URL, connection_timeout: nil,
                    read_timeout: nil, session_id: nil)
@@ -234,6 +236,7 @@ module Lara
       # Make the API call
       response = if files&.any?
                    @connection.post(path) do |req|
+                     req.options.read_timeout ||= DEFAULT_REASONING_READ_TIMEOUT if reasoning_form?(body)
                      req.headers.merge!(request_headers)
                      req.params = params if params
                      req.body = body.is_a?(Hash) ? body.dup : {}
@@ -262,7 +265,7 @@ module Lara
       content_type = response.headers["content-type"] || response.headers["Content-Type"]
       return response.body if content_type&.include?("text/csv") || content_type&.include?("application/xml")
 
-      if callback || (body.is_a?(Hash) && body[:reasoning])
+      if callback || streamed_translation?(path, body)
         parse_stream_response(response.body, &callback)
       else
         parse_json(response.body)
@@ -329,6 +332,16 @@ module Lara
       end
 
       headers
+    end
+
+    # Only text translation streams NDJSON; documents and images answer with one JSON body.
+    def streamed_translation?(path, body)
+      URI.parse(path).path == "/v2/translate" && body.is_a?(Hash) && body[:reasoning]
+    end
+
+    # Image translation with reasoning sends a multipart form and is not streamed.
+    def reasoning_form?(body)
+      body.is_a?(Hash) && body[:reasoning] == "true"
     end
 
     def json_body?(body)

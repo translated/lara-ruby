@@ -17,9 +17,14 @@ module Lara
     #   (+OVERLAY+, +INPAINTING+, +GENERATIVE+, +GENERATIVE_FAST+).
     # @param text_removal [String, nil] Deprecated. Use +model+ instead.
     # @param no_trace [Boolean] If true, disables request tracing.
+    # @param reasoning [Boolean, nil] Translates the image text with Lara Think, using the image
+    #   as context. Omitted when nil; an explicit false is sent.
+    # @param reasoning_effort [String, nil] "low", "medium" or "high". Requires reasoning: true;
+    #   nil uses the server default.
     # @return [String] Binary image data of the translated image.
     def translate(file_path:, target:, source: nil, adapt_to: nil, glossaries: nil,
-                  style: nil, model: nil, text_removal: nil, no_trace: false)
+                  style: nil, model: nil, text_removal: nil, no_trace: false,
+                  reasoning: nil, reasoning_effort: nil)
       image_upload = Faraday::Multipart::FilePart.new(file_path, mime_type_for(file_path))
 
       body = {
@@ -28,7 +33,9 @@ module Lara
         adapt_to: adapt_to&.to_json,
         glossaries: glossaries&.to_json,
         style: style,
-        model: model || text_removal
+        model: model || text_removal,
+        reasoning: reasoning&.to_s,
+        reasoning_effort: reasoning_effort
       }.compact
 
       headers = {}
@@ -49,9 +56,14 @@ module Lara
     # @param include_layout [Boolean] When true, includes complete geometry and styling on every
     #   paragraph independently of verbose.
     # @param no_trace [Boolean] If true, disables request tracing.
+    # @param reasoning [Boolean, nil] Translates the image text with Lara Think, using the image
+    #   as context. Omitted when nil; an explicit false is sent.
+    # @param reasoning_effort [String, nil] "low", "medium" or "high". Requires reasoning: true;
+    #   nil uses the server default.
     # @return [Lara::Models::ImageTextResult]
     def translate_text(file_path:, target:, source: nil, adapt_to: nil, glossaries: nil,
-                       style: nil, verbose: false, no_trace: false, include_layout: false)
+                       style: nil, verbose: false, no_trace: false, include_layout: false,
+                       reasoning: nil, reasoning_effort: nil)
       image_upload = Faraday::Multipart::FilePart.new(file_path, mime_type_for(file_path))
 
       body = {
@@ -61,7 +73,9 @@ module Lara
         glossaries: glossaries&.to_json,
         style: style,
         verbose: verbose.to_s,
-        include_layout: include_layout.to_s
+        include_layout: include_layout.to_s,
+        reasoning: reasoning&.to_s,
+        reasoning_effort: reasoning_effort
       }.compact
 
       headers = {}

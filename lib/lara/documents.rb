@@ -24,9 +24,13 @@ module Lara
 
     # Uploads a file to S3
     # @return [Lara::Models::Document]
+    # @param reasoning [Boolean, nil] Enables Lara Think. Omitted when nil; explicit false is sent.
+    # @param reasoning_effort [String, nil] "low", "medium" or "high". Requires reasoning: true;
+    #   nil uses the server default.
     def upload(file_path:, filename:, target:, source: nil, adapt_to: nil, glossaries: nil,
                no_trace: false, style: nil, password: nil, extraction_params: nil,
-               styleguide_id: nil, styleguide_explanation_language: nil)
+               styleguide_id: nil, styleguide_explanation_language: nil,
+               reasoning: nil, reasoning_effort: nil)
       response_data = @client.get("/v2/documents/upload-url", params: { filename: filename })
       url = response_data["url"]
       fields = response_data["fields"]
@@ -43,7 +47,9 @@ module Lara
         styleguide_id: styleguide_id,
         styleguide_explanation_language: styleguide_explanation_language,
         password: password,
-        extraction_params: extraction_params&.to_h
+        extraction_params: extraction_params&.to_h,
+        reasoning: reasoning,
+        reasoning_effort: reasoning_effort
       }.compact
 
       headers = {}
@@ -81,11 +87,13 @@ module Lara
     # @return [String] translated file bytes
     def translate(file_path:, filename:, target:, source: nil, adapt_to: nil, glossaries: nil, output_format: nil,
                   no_trace: false, style: nil, password: nil, extraction_params: nil,
-                  styleguide_id: nil, styleguide_explanation_language: nil)
+                  styleguide_id: nil, styleguide_explanation_language: nil,
+                  reasoning: nil, reasoning_effort: nil)
       document = upload(file_path: file_path, filename: filename, target: target, source: source,
                         adapt_to: adapt_to, glossaries: glossaries, no_trace: no_trace, style: style, password: password,
                         extraction_params: extraction_params, styleguide_id: styleguide_id,
-                        styleguide_explanation_language: styleguide_explanation_language)
+                        styleguide_explanation_language: styleguide_explanation_language,
+                        reasoning: reasoning, reasoning_effort: reasoning_effort)
 
       max_wait_time = 60 * 15 # 15 minutes
       start = Time.now

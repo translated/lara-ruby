@@ -346,6 +346,19 @@ translated_content = lara.documents.translate(
   style: "fluid"
 )
 ```
+#### Document translation with reasoning
+
+Pass `reasoning: true` to translate the document with Lara Think. `reasoning_effort` accepts `low`, `medium`, or `high`.
+Reasoning must be enabled. Omit the option to use the server default; the API
+validates the combination.
+
+```ruby
+translated_content = lara.documents.translate(
+  file_path: "/path/to/your/document.txt", filename: "document.txt", target: "fr-FR",
+  reasoning: true, reasoning_effort: "high"
+)
+```
+
 ### Document translation with status monitoring
 #### Document upload
 ```ruby
@@ -420,6 +433,17 @@ result.paragraphs.each do |paragraph|
   puts "Original: #{paragraph.text}"
   puts "Translated: #{paragraph.translation}"
 end
+```
+
+Pass `reasoning: true` to translate the image text with Lara Think, using the image as context.
+`reasoning_effort` accepts `low`, `medium`, or `high`. Reasoning must be enabled. Omit the option to use
+the server default; the API validates the combination. Both `translate` and `translate_text` support it.
+
+```ruby
+translated_image = lara.images.translate(
+  file_path: "image.png", target: "fr", reasoning: true, reasoning_effort: "medium"
+)
+result = lara.images.translate_text(file_path: "image.png", target: "fr", reasoning: true)
 ```
 
 Request layout independently of verbose match details, then render the supplied translations:

@@ -146,4 +146,126 @@ RSpec.describe Lara::Images do
       end
     end
   end
+
+  describe "reasoning options" do
+    def multipart_field(body, name)
+      body[/name="#{name}"\r\n(?:[^\r\n]+\r\n)*\r\n([^\r]*)\r\n/, 1]
+    end
+
+    def sent_multipart_body(path)
+      body = nil
+      expect(WebMock).to(have_requested(:post, "#{base_url}#{path}").with { |req| body = req.body })
+      body
+    end
+
+    # Matches only effort without reasoning, so the spec fails if the SDK drops the effort.
+    def stub_reasoning_error(path)
+      stub_request(:post, "#{base_url}#{path}").with do |req|
+        multipart_field(req.body, "reasoning_effort") == "low" &&
+          multipart_field(req.body, "reasoning").nil?
+      end.to_return(
+        status: 400,
+        body: { "type" => "ValidationError", "message" => "reasoning_effort requires reasoning" }
+          .to_json,
+        headers: { "Content-Type" => "application/json" }
+      )
+    end
+
+    shared_examples "an image endpoint with reasoning" do |path, preserved_field, preserved_value|
+      def send_request(**options)
+        stub_endpoint
+        Tempfile.create(["img", ".png"]) { |f| perform(f.path, **options) }
+      end
+
+      it "omits reasoning and reasoning_effort when unset" do
+        send_request
+        body = sent_multipart_body(path)
+        expect(multipart_field(body, "reasoning")).to be_nil
+        expect(multipart_field(body, "reasoning_effort")).to be_nil
+        expect(multipart_field(body, preserved_field)).to eq(preserved_value)
+      end
+
+      it "sends an explicit false reasoning as lowercase text" do
+        send_request(reasoning: false)
+        body = sent_multipart_body(path)
+        expect(multipart_field(body, "reasoning")).to eq("false")
+        expect(multipart_field(body, "reasoning_effort")).to be_nil
+      end
+
+      it "sends reasoning without effort to use the server default" do
+        send_request(reasoning: true)
+        body = sent_multipart_body(path)
+        expect(multipart_field(body, "reasoning")).to eq("true")
+        expect(multipart_field(body, "reasoning_effort")).to be_nil
+      end
+
+      %w[low medium high].each do |effort|
+        it "sends reasoning_effort #{effort} as a plain string" do
+          send_request(reasoning: true, reasoning_effort: effort)
+          body = sent_multipart_body(path)
+          expect(multipart_field(body, "reasoning")).to eq("true")
+          expect(multipart_field(body, "reasoning_effort")).to eq(effort)
+          expect(multipart_field(body, preserved_field)).to eq(preserved_value)
+        end
+      end
+
+      [{}, { read_timeout: 15 }].each do |client_options|
+        context "with client options #{client_options}" do
+          let(:client) { Lara::Client.new(credentials, base_url: base_url, **client_options) }
+
+          it "waits for a reasoning response unless a read timeout is configured" do
+            transport = nil
+            allow(Net::HTTP).to receive(:new).and_wrap_original do |new_http, *args|
+              transport = new_http.call(*args)
+            end
+            default_timeout = Net::HTTP.new("localhost").read_timeout
+
+            [[true, 32 * 60], [false, default_timeout]].each do |reasoning, expected|
+              send_request(reasoning: reasoning)
+              expect(transport.read_timeout).to eq(client_options.fetch(:read_timeout, expected))
+            end
+          end
+        end
+      end
+
+      it "raises LaraApiError when the API rejects effort without reasoning" do
+        stub_reasoning_error(path)
+        Tempfile.create(["img", ".png"]) do |f|
+          expect { perform(f.path, reasoning_effort: "low") }
+            .to raise_error(Lara::LaraApiError) { |e| expect(e.status_code).to eq(400) }
+        end
+      end
+    end
+
+    describe "#translate" do
+      def stub_endpoint
+        stub_request(:post, "#{base_url}/v2/images/translate")
+          .to_return(status: 200, body: "bytes", headers: { "Content-Type" => "image/png" })
+      end
+
+      def perform(file_path, **options)
+        images.translate(file_path: file_path, target: "it", model: "generative", **options)
+      end
+
+      it_behaves_like "an image endpoint with reasoning",
+                      "/v2/images/translate", "model", "generative"
+    end
+
+    describe "#translate_text" do
+      def stub_endpoint
+        stub_request(:post, "#{base_url}/v2/images/translate-text").to_return(
+          status: 200,
+          body: { "source_language" => "en", "paragraphs" => [] }.to_json,
+          headers: { "Content-Type" => "application/json" }
+        )
+      end
+
+      def perform(file_path, **options)
+        images.translate_text(file_path: file_path, target: "it", include_layout: true, **options)
+      end
+
+      it_behaves_like "an image endpoint with reasoning",
+                      "/v2/images/translate-text", "include_layout", "true"
+    end
+  end
 end

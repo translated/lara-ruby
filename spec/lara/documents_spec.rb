@@ -205,4 +205,110 @@ RSpec.describe Lara::Documents do
       end
     end
   end
+
+  describe "reasoning options" do
+    def stub_document_create(status: 200, body: nil, &request_matcher)
+      stub_request(:get, "#{base_url}/v2/documents/upload-url")
+        .with(query: hash_including({}))
+        .to_return(
+          status: 200,
+          body: { "url" => "https://s3-fake.example.com/upload", "fields" => { "key" => "k1" } }
+            .to_json,
+          headers: { "Content-Type" => "application/json" }
+        )
+      create = stub_request(:post, "#{base_url}/v2/documents")
+      create = create.with(&request_matcher) if request_matcher
+      create.to_return(
+        status: status,
+        body: (body || doc_content).to_json,
+        headers: { "Content-Type" => "application/json" }
+      )
+    end
+
+    def upload_with(**options)
+      Tempfile.create(["doc", ".docx"]) do |f|
+        documents.upload(file_path: f.path, filename: "test.docx", target: "it", **options)
+      end
+    end
+
+    def sent_document_body
+      body = nil
+      expect(WebMock).to(have_requested(:post, "#{base_url}/v2/documents")
+        .with { |req| body = JSON.parse(req.body) })
+      body
+    end
+
+    it "omits reasoning and reasoning_effort when unset" do
+      stub_document_create
+      upload_with
+      expect(sent_document_body.keys).not_to include("reasoning", "reasoning_effort")
+    end
+
+    it "sends an explicit false reasoning" do
+      stub_document_create
+      upload_with(reasoning: false)
+      body = sent_document_body
+      expect(body["reasoning"]).to be(false)
+      expect(body).not_to have_key("reasoning_effort")
+    end
+
+    it "sends reasoning without effort to use the server default" do
+      stub_document_create
+      upload_with(reasoning: true)
+      body = sent_document_body
+      expect(body["reasoning"]).to be(true)
+      expect(body).not_to have_key("reasoning_effort")
+    end
+
+    %w[low medium high].each do |effort|
+      it "sends reasoning_effort #{effort} as a string" do
+        stub_document_create
+        upload_with(reasoning: true, reasoning_effort: effort)
+        expect(sent_document_body).to include("reasoning" => true, "reasoning_effort" => effort)
+      end
+    end
+
+    it "raises LaraApiError when the API rejects effort without reasoning" do
+      error = { "type" => "ValidationError", "message" => "reasoning_effort requires reasoning" }
+      stub_document_create(status: 400, body: error) do |req|
+        sent = JSON.parse(req.body)
+        sent["reasoning_effort"] == "low" && !sent.key?("reasoning")
+      end
+      expect { upload_with(reasoning_effort: "low") }.to raise_error(Lara::LaraApiError) do |e|
+        expect(e.status_code).to eq(400)
+      end
+    end
+
+    it "returns the reasoning options from the response" do
+      options = { "reasoning" => true, "reasoning_effort" => "high" }
+      stub_document_create(body: doc_content.merge("options" => options))
+      doc = upload_with(reasoning: true, reasoning_effort: "high")
+      expect(doc.options).to include("reasoning" => true, "reasoning_effort" => "high")
+    end
+
+    it "decodes older responses without reasoning options" do
+      stub_document_create(body: doc_content.merge("options" => { "style" => "faithful" }))
+      doc = upload_with
+      expect(doc.options).to eq("style" => "faithful")
+    end
+
+    it "forwards reasoning options from translate to upload" do
+      stub_document_create(body: doc_content.merge("status" => "translated"))
+      stub_request(:get, "#{base_url}/v2/documents/#{document_id}").to_return(
+        status: 200,
+        body: doc_content.merge("status" => "translated").to_json,
+        headers: { "Content-Type" => "application/json" }
+      )
+      stub_request(:get, "#{base_url}/v2/documents/#{document_id}/download-url").to_return(
+        status: 200,
+        body: { "url" => "https://s3-fake.example.com/download" }.to_json,
+        headers: { "Content-Type" => "application/json" }
+      )
+      Tempfile.create(["doc", ".docx"]) do |f|
+        documents.translate(file_path: f.path, filename: "test.docx", target: "it",
+                            reasoning: true, reasoning_effort: "medium")
+      end
+      expect(sent_document_body).to include("reasoning" => true, "reasoning_effort" => "medium")
+    end
+  end
 end

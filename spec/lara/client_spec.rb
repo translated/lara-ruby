@@ -272,9 +272,9 @@ RSpec.describe Lara::Client do
   describe "streaming" do
     it "parses NDJSON streaming response when callback given" do
       stream_body = "{\"translation\":\"partial\"}\n{\"translation\":\"Ciao\"}\n"
-      stub_api("POST", "/translate", response_body: stream_body)
+      stub_api("POST", "/v2/translate", response_body: stream_body)
       results = []
-      client.post("/translate", body: { q: "Hello", target: "it", reasoning: true }) do |partial|
+      client.post("/v2/translate", body: { q: "Hello", target: "it", reasoning: true }) do |partial|
         results << partial
       end
       expect(results.size).to eq(2)
@@ -283,9 +283,23 @@ RSpec.describe Lara::Client do
 
     it "returns last result from streaming response" do
       stream_body = "{\"translation\":\"Ciao\"}\n"
-      stub_api("POST", "/translate", response_body: stream_body)
-      result = client.post("/translate", body: { q: "Hello", target: "it", reasoning: true })
+      stub_api("POST", "/v2/translate", response_body: stream_body)
+      result = client.post("/v2/translate", body: { q: "Hello", target: "it", reasoning: true })
       expect(result).to eq("translation" => "Ciao")
+    end
+
+    it "parses NDJSON when the translate path carries a query string" do
+      stream_body = "{\"translation\":\"partial\"}\n{\"translation\":\"Ciao\"}\n"
+      stub_api("POST", "/v2/translate?x=1", response_body: stream_body)
+      result = client.post("/v2/translate?x=1", body: { q: "Hello", target: "it", reasoning: true })
+      expect(result).to eq("translation" => "Ciao")
+    end
+
+    it "parses a multiline JSON body for other endpoints that send reasoning" do
+      stub_api("POST", "/v2/documents", response_body: JSON.pretty_generate("id" => "doc-1"))
+      body = { filename: "a.docx", target: "it", reasoning: true }
+      result = client.post("/v2/documents", body: body)
+      expect(result).to eq("id" => "doc-1")
     end
   end
 end
