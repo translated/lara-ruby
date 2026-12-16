@@ -96,6 +96,51 @@ RSpec.describe Lara::AudioTranslator do
       expect(result).to eq("translated audio bytes")
       expect(s3_double).to have_received(:download).with(url: download_url)
     end
+
+    it "sends no output_format query when omitted" do
+      download_url = "https://s3-fake.example.com/download/#{audio_id}"
+      stub_request(:get, "#{base_url}/v2/audio/#{audio_id}/download-url").to_return(
+        status: 200,
+        body: { "url" => download_url }.to_json,
+        headers: { "Content-Type" => "application/json" }
+      )
+      audio.download(audio_id)
+      expect(WebMock).to(have_requested(:get, "#{base_url}/v2/audio/#{audio_id}/download-url")
+        .with { |req| req.uri.query.nil? })
+    end
+
+    %w[srt vtt].each do |format|
+      it "sends output_format=#{format} and downloads the signed URL verbatim" do
+        download_url = "https://s3-fake.example.com/download/#{audio_id}.#{format}" \
+                       "?X-Amz-Signature=abc%2Fdef&X-Amz-Expires=3600"
+        stub_request(:get, "#{base_url}/v2/audio/#{audio_id}/download-url")
+          .with(query: { "output_format" => format })
+          .to_return(
+            status: 200,
+            body: { "url" => download_url }.to_json,
+            headers: { "Content-Type" => "application/json" }
+          )
+        result = audio.download(audio_id, output_format: format)
+        expect(result).to eq("translated audio bytes")
+        expect(WebMock).to have_requested(:get, "#{base_url}/v2/audio/#{audio_id}/download-url")
+          .with(query: { "output_format" => format }).once
+        expect(s3_double).to have_received(:download).with(url: download_url)
+      end
+    end
+
+    it "raises LaraApiError on a 400 from download-url without fetching the signed URL" do
+      stub_request(:get, "#{base_url}/v2/audio/#{audio_id}/download-url")
+        .with(query: { "output_format" => "srt" })
+        .to_return(
+          status: 400,
+          body: { "type" => "InvalidRequest",
+                  "message" => "Subtitles are only available for transcript jobs" }.to_json,
+          headers: { "Content-Type" => "application/json" }
+        )
+      expect { audio.download(audio_id, output_format: "srt") }
+        .to raise_error(Lara::LaraApiError, /Subtitles are only available/) { |e| expect(e.status_code).to eq(400) }
+      expect(s3_double).not_to have_received(:download)
+    end
   end
 
   describe "#translate" do

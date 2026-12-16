@@ -113,6 +113,15 @@ def main
     puts "✅ Step-by-step transcript translation completed"
     puts "📝 Translation: #{result3.translation}"
     puts "🔎 Segments: #{result3.segments.length}"
+
+    # Download the translated subtitles ("srt" or "vtt")
+    puts "\nStep 4: Downloading subtitles..."
+    subtitles = lara.audio.download(updated_audio.id, output_format: "vtt")
+
+    subtitles_path = "sample_audio_translated.vtt"
+    File.binwrite(subtitles_path, subtitles)
+
+    puts "💾 Subtitles saved to: #{File.basename(subtitles_path)}"
   rescue StandardError => e
     puts "Error in step-by-step process: #{e}"
   end

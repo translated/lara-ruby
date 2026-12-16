@@ -59,10 +59,14 @@ module Lara
       Lara::Models::Audio.new(**filter_audio_params(response_params))
     end
 
-    # Download translated audio bytes.
+    # Download translated audio bytes, or subtitles for a transcript job.
+    # @param output_format [String, nil] subtitle format for a transcript job: "srt" or "vtt".
+    #   Omit it to download the dubbed audio, or the default SRT for transcripts.
     # @return [String] bytes
-    def download(id)
-      url = @client.get("/v2/audio/#{id}/download-url")["url"]
+    def download(id, output_format: nil)
+      params = {}
+      params[:output_format] = output_format if output_format
+      url = @client.get("/v2/audio/#{id}/download-url", params: params)["url"]
       @s3.download(url: url)
     end
 
