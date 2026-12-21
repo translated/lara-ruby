@@ -12,6 +12,7 @@ All major translation features are accessible, making it easy to integrate and c
 - **Document Translation**: Word, PDF, and other document formats with status monitoring
 - **Image Translation**: Translate whole images or extract and translate text blocks
 - **Audio Translation**: Translate audio files with status monitoring
+- **Video Transcript Translation**: Translate video transcripts and download SRT or VTT subtitles
 - **Translation Memory**: Store and reuse translations for consistency
 - **Glossaries**: Enforce terminology standards across translations
 - **Styleguides**: Apply custom translation style rules with detailed change reasoning
@@ -124,6 +125,16 @@ ruby image_translation.rb
 ```bash
 cd examples
 ruby audio_translation.rb
+```
+
+### Video Transcript Translation
+- **[video_transcript_translation.rb](examples/video_transcript_translation.rb)** - Video transcript translation example
+  - Upload an MP4 for transcription and poll the job status
+  - Retrieve the translated transcript and save VTT subtitles
+
+```bash
+cd examples
+ruby video_transcript_translation.rb
 ```
 
 ### Translation Memory Management
@@ -519,6 +530,23 @@ status = lara.audio.status(audio.id)
 #### Download translated audio
 ```ruby
 translated_content = lara.audio.download(audio.id)
+```
+
+### 🎬 Video Transcript Translation
+```ruby
+video = lara.video.upload_for_transcription(
+  file_path: "/path/to/your/video.mp4",  # Replace with actual file path
+  filename: "video.mp4",
+  source: "en-US",
+  target: "fr-FR"
+)
+
+status = lara.video.status(video.id)  # Poll until status is "translated"
+
+transcript = lara.video.get_translated_transcript(video.id)
+
+# Subtitles: "srt" or "vtt" (SRT when omitted)
+subtitles = lara.video.download(video.id, output_format: "vtt")
 ```
 
 ### 🧠 Memory Management

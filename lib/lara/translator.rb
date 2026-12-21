@@ -35,9 +35,10 @@ module Lara
       @documents = Documents.new(@client)
       @images = Images.new(@client)
       @audio = AudioTranslator.new(@client)
+      @video = VideoTranslator.new(@client)
     end
 
-    attr_reader :client, :memories, :glossaries, :styleguides, :documents, :images, :audio
+    attr_reader :client, :memories, :glossaries, :styleguides, :documents, :images, :audio, :video
 
     # Translates text with optional tuning parameters.
     # @param text [String, Array<String>, Array<Lara::Models::TextBlock>]

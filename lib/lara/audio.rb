@@ -1,20 +1,10 @@
 # frozen_string_literal: true
 
+require_relative "media_transcript_translator"
+
 module Lara
   class AudioTranslator
-    ALLOWED_AUDIO_PARAMS = %i[
-      id
-      status
-      target
-      filename
-      source
-      created_at
-      updated_at
-      options
-      translated_seconds
-      total_seconds
-      error_reason
-    ].freeze
+    ALLOWED_AUDIO_PARAMS = MediaTranscriptTranslator::ALLOWED_PARAMS
 
     def initialize(client, s3_client = S3Client.new)
       @client = client
@@ -26,37 +16,17 @@ module Lara
     # @return [Lara::Models::Audio]
     def upload(file_path:, filename:, target:, source: nil, adapt_to: nil, glossaries: nil,
                no_trace: false, style: nil, voice_gender: nil, voice_cloning: nil)
-      response_data = @client.get("/v2/audio/upload-url", params: { filename: filename })
-      url = response_data["url"]
-      fields = response_data["fields"]
-
-      @s3.upload(url: url, fields: fields, io: file_path)
-
-      body = {
-        s3key: fields["key"],
-        target: target,
-        source: source,
-        adapt_to: adapt_to,
-        glossaries: glossaries,
-        style: style,
-        voice_cloning: voice_cloning,
-        voice_gender: voice_gender
-      }.compact
-
-      headers = {}
-      headers["X-No-Trace"] = "true" if no_trace
-
-      response = @client.post("/v2/audio/translate", body: body, headers: headers)
-      response_params = response.transform_keys(&:to_sym)
-      Lara::Models::Audio.new(**filter_audio_params(response_params))
+      media_transcript_translator.create(
+        "translate", file_path: file_path, filename: filename, no_trace: no_trace,
+                     target: target, source: source, adapt_to: adapt_to, glossaries: glossaries,
+                     style: style, voice_cloning: voice_cloning, voice_gender: voice_gender
+      )
     end
 
     # Fetch audio translation status.
     # @return [Lara::Models::Audio]
     def status(id)
-      response = @client.get("/v2/audio/#{id}")
-      response_params = response.transform_keys(&:to_sym)
-      Lara::Models::Audio.new(**filter_audio_params(response_params))
+      media_transcript_translator.status(id)
     end
 
     # Download translated audio bytes, or subtitles for a transcript job.
@@ -64,10 +34,7 @@ module Lara
     #   Omit it to download the dubbed audio, or the default SRT for transcripts.
     # @return [String] bytes
     def download(id, output_format: nil)
-      params = {}
-      params[:output_format] = output_format if output_format
-      url = @client.get("/v2/audio/#{id}/download-url", params: params)["url"]
-      @s3.download(url: url)
+      media_transcript_translator.download(id, output_format: output_format)
     end
 
     # Translates an audio file end-to-end
@@ -102,43 +69,17 @@ module Lara
     # @return [Lara::Models::Audio]
     def upload_for_transcription(file_path:, filename:, target:, source: nil, adapt_to: nil, glossaries: nil,
                                  no_trace: false, style: nil)
-      response_data = @client.get("/v2/audio/upload-url", params: { filename: filename })
-      url = response_data["url"]
-      fields = response_data["fields"]
-
-      @s3.upload(url: url, fields: fields, io: file_path)
-
-      body = {
-        s3key: fields["key"],
-        target: target,
-        source: source,
-        adapt_to: adapt_to,
-        glossaries: glossaries,
-        style: style
-      }.compact
-
-      headers = {}
-      headers["X-No-Trace"] = "true" if no_trace
-
-      response = @client.post("/v2/audio/translate-transcript", body: body, headers: headers)
-      response_params = response.transform_keys(&:to_sym)
-      Lara::Models::Audio.new(**filter_audio_params(response_params))
+      media_transcript_translator.create(
+        "translate-transcript", file_path: file_path, filename: filename, no_trace: no_trace,
+                                target: target, source: source, adapt_to: adapt_to,
+                                glossaries: glossaries, style: style
+      )
     end
 
     # Retrieves the translated transcript JSON.
     # @return [Lara::Models::AudioTextResult]
     def get_translated_transcript(id)
-      response = @client.get("/v2/audio/#{id}/translated-transcript")
-      Lara::Models::AudioTextResult.new(
-        id: response["id"],
-        source: response["source"],
-        target: response["target"],
-        filename: response["filename"],
-        duration: response["duration"],
-        text: response["text"],
-        translation: response["translation"],
-        segments: response["segments"]
-      )
+      media_transcript_translator.get_translated_transcript(id)
     end
 
     # Translates an audio transcript end-to-end
@@ -170,8 +111,9 @@ module Lara
 
     private
 
-    def filter_audio_params(params)
-      params.slice(*ALLOWED_AUDIO_PARAMS)
+    # Built per call from @client and @s3, so subclass state cannot redirect audio requests.
+    def media_transcript_translator
+      MediaTranscriptTranslator.new(@client, @s3, route: "/v2/audio", model: Lara::Models::Audio)
     end
   end
 end

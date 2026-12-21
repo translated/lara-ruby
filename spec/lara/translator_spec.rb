@@ -392,10 +392,11 @@ RSpec.describe Lara::Translator do
       expect(t.documents).to be_a(Lara::Documents)
     end
 
-    it "exposes images and audio" do
+    it "exposes images, audio and video" do
       t = described_class.new(access_key_id: "a", access_key_secret: "b")
       expect(t.images).to be_a(Lara::Images)
       expect(t.audio).to be_a(Lara::AudioTranslator)
+      expect(t.video).to be_a(Lara::VideoTranslator)
     end
   end
 

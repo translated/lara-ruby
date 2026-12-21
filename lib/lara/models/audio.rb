@@ -99,5 +99,9 @@ module Lara
         end
       end
     end
+
+    # Shared transcript names, used by audio and video transcripts.
+    MediaTextSegment = AudioTextSegment
+    MediaTextResult = AudioTextResult
   end
 end

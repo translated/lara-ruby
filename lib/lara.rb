@@ -12,7 +12,9 @@ require_relative "lara/styleguides"
 require_relative "lara/s3_client"
 require_relative "lara/documents"
 require_relative "lara/images"
+require_relative "lara/media_transcript_translator"
 require_relative "lara/audio"
+require_relative "lara/video"
 
 # Models
 require_relative "lara/models/base"
@@ -26,6 +28,7 @@ require_relative "lara/models/shares"
 require_relative "lara/models/documents"
 require_relative "lara/models/images"
 require_relative "lara/models/audio"
+require_relative "lara/models/video"
 
 module Lara
   # Ruby SDK for Lara AI-powered translation services
